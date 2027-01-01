@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Barber Bee Kasir</title>
+<meta name="claude:search" content="Aplikasi kasir dan pembukuan harian barbershop. Catat transaksi dan pengeluaran, lihat saldo Cash dan QRIS, rekap per barber, serta ekspor CSV. Tema gelap beraksen kuning madu.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#15130f;--card:#221f18;--line:#3b3527;--tx:#fff;--mut:#b5ad9a;--gold:#f5b81c;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 Barlow,system-ui,sans-serif;padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+main,header{max-width:760px;margin:auto;padding:12px 14px}
+header{border-bottom:6px solid;border-image:repeating-linear-gradient(-45deg,#f5b81c 0 10px,#15130f 10px 20px,#fff 20px 30px,#15130f 30px 40px) 6}
+h1,h2,.big{font-family:'Barlow Condensed',Impact,sans-serif;margin:0}h1{font-size:32px;color:var(--gold)}h2{font-size:22px;margin:20px 0 8px}
+input,select,button{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px}
+input,select{width:100%;min-width:0}button{cursor:pointer}:focus-visible{outline:2px solid var(--gold)}
+label{display:block;color:var(--mut);margin:12px 0 4px}
+.on,.pri{background:var(--gold);border-color:var(--gold);color:#191400;font-weight:600}.pri{width:100%;margin-top:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>.g{flex:1}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}.big{font-size:25px}.box small{color:var(--mut)}
+.wide{grid-column:1/-1;border-color:var(--gold)}.wide .big{font-size:38px;color:var(--gold)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--gold)}td button{min-height:34px;padding:4px 10px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;background:var(--card);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px))}
+nav button{flex:1;max-width:180px;border:0}
+dialog{background:var(--card);color:var(--tx);border:1px solid var(--gold);border-radius:14px;max-width:320px}
+</style></head><body>
+<header><h1>Barber Bee</h1></header><main id="app"></main><nav id="nav"></nav>
+<dialog id="dlg"><p id="msg"></p><div class="row"><button class="g" id="no">Batal</button><button class="g on" id="yes">Lanjutkan</button></div></dialog>
+<script>
+const KEY='barberbee-v1',$=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const rp=n=>(n<0?'-':'')+'Rp'+Math.abs(n||0).toLocaleString('id-ID');
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const day=(o=0)=>{const d=new Date();d.setDate(d.getDate()-o);return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const CATS=['Potong','Cuci','Treatment'];
+function seed(){
+ const s=[['Haircut / Potong Rambut','Potong',35000],['Cuci Rambut / Hair Wash','Cuci',10000],['Creambath','Treatment',50000],['Bleaching','Treatment',100000],['Coloring','Treatment',120000],['Masker Wajah','Treatment',30000]].map(a=>({id:uid(),n:a[0],c:a[1],p:a[2]}));
+ const t=(o,b,i,m)=>{const v=i.map(x=>s[x]);return{id:uid(),demo:1,d:day(o),b,s:v.map(x=>({n:x.n,c:x.c})),a:v.reduce((q,x)=>q+x.p,0),m,note:'Contoh'}};
+ const e=(o,k,a,m)=>({id:uid(),demo:1,d:day(o),k,a,m});
+ return{barbers:['Algi','Rio'],services:s,tx:[t(0,'Algi',[0,1],'Cash'),t(0,'Rio',[0],'QRIS'),t(0,'Algi',[4],'QRIS'),t(0,'Rio',[0,2],'Cash'),t(1,'Algi',[0],'Cash'),t(1,'Rio',[3],'QRIS')],ex:[e(0,'Beli kopi',15000,'Cash'),e(1,'Isi ulang shampoo',45000,'QRIS')]};
+}
+const valid=o=>o&&['barbers','services','tx','ex'].every(k=>Array.isArray(o[k]));
+let D,locked=false,warn='';
+try{const r=localStorage.getItem(KEY);D=r?JSON.parse(r):seed();if(!valid(D))throw 0}catch(e){D=seed();locked=true;warn='Data tersimpan tidak bisa dibaca. Perubahan belum disimpan; pulihkan dari file backup.'}
+function save(){if(locked)return;try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){warn='Gagal menyimpan di browser ini. Segera download backup.'}}
+let tab='kasir',mode='in',F={type:'d',d:day(),m:day().slice(0,7)},f,x,note='';
+const newF=(o={})=>({id:null,d:o.d||day(),b:o.b||D.barbers[0],s:[],a:'',m:'Cash',note:''});
+const newX=()=>({id:null,d:day(),k:'',a:'',m:'Cash'});
+f=newF();x=newX();
+const inF=r=>F.type==='a'||(F.type==='d'?r.d===F.d:r.d.startsWith(F.m));
+const sum=(l,m)=>l.filter(r=>!m||r.m===m).reduce((q,r)=>q+r.a,0);
+const pick=(k,list,cur)=>`<div class="row">${list.map(v=>`<button class="g ${v===cur?'on':''}" data-act="set" data-k="${k}" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>`;
+const inp=(l,k,v,t='text',extra='')=>`<label>${l}<input data-k="${k}" type="${t}" value="${esc(v)}" ${extra}></label>`;
+const table=(h,rows)=>rows.length?`<div class="scroll box"><table><tr>${h.map(v=>`<th>${v}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`:'<div class="box">Belum ada data pada periode ini.</div>';
+const filter=()=>`<div class="row">${[['d','Harian'],['m','Bulanan'],['a','Semua']].map(a=>`<button class="g ${F.type===a[0]?'on':''}" data-act="ft" data-v="${a[0]}">${a[1]}</button>`).join('')}</div>${F.type==='a'?'':`<input aria-label="Periode" data-f="${F.type}" type="${F.type==='d'?'date':'month'}" value="${F[F.type]}" style="margin-top:8px">`}`;
+function barberRows(){
+ const t=D.tx.filter(inF);
+ return [...new Set([...D.barbers,...t.map(r=>r.b)])].map(b=>{const l=t.filter(r=>r.b===b),all=l.flatMap(r=>r.s),tr={};all.filter(s=>s.c==='Treatment').forEach(s=>tr[s.n]=(tr[s.n]||0)+1);
+ return[b,all.filter(s=>s.c==='Potong').length,all.filter(s=>s.c==='Cuci').length,Object.entries(tr).map(a=>a[0]+' ×'+a[1]).join(', ')||'-',l.length,sum(l)]});
+}
+function daily(){
+ const t=D.tx.filter(inF),e=D.ex.filter(inF);
+ return [...new Set([...t,...e].map(r=>r.d))].sort().reverse().map(d=>{const a=t.filter(r=>r.d===d),b=e.filter(r=>r.d===d);return[d,a.length,sum(a,'Cash'),sum(a,'QRIS'),sum(b),sum(a)-sum(b)]});
+}
+const acts=(k,id)=>`<button data-act="edit" data-k="${k}" data-v="${id}">Edit</button> <button data-act="del" data-k="${k}" data-v="${id}">Hapus</button>`;
+const byDate=l=>l.filter(inF).sort((a,b)=>b.d.localeCompare(a.d));
+const views={
+kasir(){
+ const head=`<div class="row" style="margin-bottom:4px"><button class="g ${mode==='in'?'on':''}" data-act="mode" data-v="in">Pemasukan</button><button class="g ${mode==='out'?'on':''}" data-act="mode" data-v="out">Pengeluaran</button></div>`;
+ if(mode==='out')return head+inp('Tanggal','x.d',x.d,'date')+inp('Keterangan','x.k',x.k,'text','placeholder="Kopi, listrik, pomade, makan"')+inp('Nominal (Rp)','x.a',x.a,'number','inputmode="numeric" min="0"')+`<label>Sumber dana</label>${pick('x.m',['Cash','QRIS'],x.m)}<small>Pilih QRIS juga untuk pembayaran lewat transfer.</small><button class="pri" data-act="saveX">${x.id?'Simpan perubahan':'Simpan pengeluaran'}</button>`;
+ return head+inp('Tanggal','f.d',f.d,'date')+`<label>Barber</label>${pick('f.b',D.barbers,f.b)}<label>Layanan (boleh lebih dari satu)</label>${CATS.map(c=>`<label>${c}</label><div class="grid">${D.services.filter(s=>s.c===c).map(s=>`<button class="${f.s.some(v=>v.n===s.n)?'on':''}" data-act="svc" data-v="${s.id}">${esc(s.n)}<br><small>${rp(s.p)}</small></button>`).join('')}</div>`).join('')}`+inp('Nominal (Rp), bisa diubah untuk diskon atau tambahan','f.a',f.a,'number','inputmode="numeric" min="0"')+`<label>Metode pembayaran</label>${pick('f.m',['Cash','QRIS'],f.m)}`+inp('Catatan (opsional)','f.note',f.note)+`<button class="pri" data-act="saveF">${f.id?'Simpan perubahan':'Simpan transaksi'}</button>`;
+},
+dasbor(){
+ const t=D.tx.filter(inF),e=D.ex.filter(inF);
+ const card=(l,v,c='')=>`<div class="box ${c}"><small>${l}</small><div class="big">${v}</div></div>`;
+ return filter()+`<div class="grid" style="margin-top:12px">${card('Pemasukan bersih',rp(sum(t)-sum(e)),'wide')+card('Pemasukan kotor',rp(sum(t)))+card('Pengeluaran',rp(sum(e)))+card('Saldo QRIS',rp(sum(t,'QRIS')-sum(e,'QRIS')))+card('Saldo Cash',rp(sum(t,'Cash')-sum(e,'Cash')))+card('Total pelanggan',t.length,'wide')}</div><h2>Performa barber</h2>`+table(['Barber','Potong','Cuci','Treatment','Pelanggan','Omzet'],barberRows().map(r=>[esc(r[0]),r[1],r[2],esc(r[3]),r[4],rp(r[5])]));
+},
+riwayat(){
+ return filter()+`<button class="pri" data-act="csv">Export ke CSV / Excel</button><h2>Rekap harian</h2>`+table(['Tanggal','Pelanggan','Cash','QRIS','Pengeluaran','Bersih'],daily().map(r=>[r[0],r[1],...r.slice(2).map(rp)]))+'<h2>Pemasukan</h2>'+table(['Tanggal','Barber','Layanan','Bayar','Nominal','Catatan','Aksi'],byDate(D.tx).map(r=>[r.d,esc(r.b),esc(r.s.map(s=>s.n).join(', ')),esc(r.m),rp(r.a),esc(r.note),acts('tx',esc(r.id))]))+'<h2>Pengeluaran</h2>'+table(['Tanggal','Keterangan','Sumber','Nominal','Aksi'],byDate(D.ex).map(r=>[r.d,esc(r.k),esc(r.m),rp(r.a),acts('ex',esc(r.id))]));
+},
+atur(){
+ return '<h2>Barber</h2>'+D.barbers.map((b,i)=>`<div class="row" style="margin-bottom:8px"><input class="g" style="flex:1;width:auto" aria-label="Nama barber" data-bar="${i}" value="${esc(b)}"><button data-act="delB" data-v="${i}">Hapus</button></div>`).join('')+'<button data-act="addB">Tambah barber</button><h2>Layanan dan harga</h2>'+D.services.map((s,i)=>`<div class="box" style="margin-bottom:8px"><input aria-label="Nama layanan" data-sv="${i}" data-p="n" value="${esc(s.n)}"><div class="row" style="margin-top:8px;flex-wrap:nowrap"><select aria-label="Kategori" data-sv="${i}" data-p="c">${CATS.map(c=>`<option ${c===s.c?'selected':''}>${c}</option>`).join('')}</select><input aria-label="Harga" type="number" min="0" data-sv="${i}" data-p="p" value="${esc(s.p)}"><button data-act="delS" data-v="${i}">Hapus</button></div></div>`).join('')+`<button data-act="addS">Tambah layanan</button><h2>Data</h2><div class="grid"><button data-act="backup">Download backup JSON</button><button data-act="pickFile">Restore JSON</button><button data-act="demo">Hapus data contoh</button><button data-act="reset">Reset semua data</button></div><input id="file" type="file" accept=".json,application/json" hidden>`;
+}};
+function render(){
+ $('#app').innerHTML=(warn||note?`<div class="box wide" role="status" style="margin-bottom:10px">${esc(warn||note)}</div>`:'')+(D.tx.some(r=>r.demo)&&tab!=='atur'?'<div class="row" style="margin-bottom:10px"><span class="g">Sedang menampilkan data contoh.</span><button data-act="demo">Hapus data contoh</button></div>':'')+views[tab]();
+ $('#nav').innerHTML=[['kasir','Kasir'],['dasbor','Dasbor'],['riwayat','Riwayat'],['atur','Atur']].map(a=>`<button class="${tab===a[0]?'on':''}" data-act="tab" data-v="${a[0]}">${a[1]}</button>`).join('');
+}
+const say=m=>{note=m;render();scrollTo(0,0)};
+function ask(m,fn){$('#msg').textContent=m;const d=$('#dlg');$('#yes').onclick=()=>{d.close();fn()};$('#no').onclick=()=>d.close();d.showModal()}
+async function download(filename,data){
+ try{
+  if(window.claude?.use){const d=await window.claude.use('downloads');if(!d)return say('Unduhan tidak tersedia di tampilan ini.');await d.save({filename,data});return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=filename;a.click();
+ }catch(e){say('File belum terunduh. Coba tekan tombolnya lagi.')}
+}
+function csv(){
+ const q=v=>{v=String(v??'');if(typeof v==='string'&&/^[=+@\t\r]|^-\D/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
+ const rows=[['REKAP HARIAN'],['Tanggal','Pelanggan','Cash','QRIS','Pengeluaran','Bersih'],...daily(),[],['PER BARBER'],['Barber','Potong','Cuci','Treatment','Pelanggan','Omzet'],...barberRows(),[],['PEMASUKAN'],['Tanggal','Barber','Layanan','Bayar','Nominal','Catatan'],...byDate(D.tx).map(r=>[r.d,r.b,r.s.map(s=>s.n).join(', '),r.m,r.a,r.note]),[],['PENGELUARAN'],['Tanggal','Keterangan','Sumber','Nominal'],...byDate(D.ex).map(r=>[r.d,r.k,r.m,r.a])];
+ download(`barberbee-${F.type==='a'?'semua':F[F.type]}.csv`,'\ufeffsep=;\n'+rows.map(r=>r.map(q).join(';')).join('\n'));
+}
+function put(list,o){const i=D[list].findIndex(r=>r.id===o.id);o.id=o.id||uid();delete o.demo;i<0?D[list].push(o):D[list][i]=o;save()}
+document.addEventListener('click',ev=>{
+ const el=ev.target.closest('[data-act]');if(!el)return;const{act,k,v}=el.dataset;note='';
+ if(act==='tab'){tab=v;scrollTo(0,0)}
+ else if(act==='mode')mode=v;
+ else if(act==='ft')F.type=v;
+ else if(act==='set'){const[o,p]=k.split('.');(o==='f'?f:x)[p]=v}
+ else if(act==='svc'){const s=D.services.find(s=>s.id===v),i=f.s.findIndex(a=>a.n===s.n);i<0?f.s.push({n:s.n,c:s.c}):f.s.splice(i,1);f.a=f.s.reduce((q,a)=>q+(+D.services.find(z=>z.n===a.n)?.p||0),0)}
+ else if(act==='saveF'){if(!f.d||!f.b||!f.s.length||f.a===''||+f.a<0)return say('Lengkapi tanggal, barber, layanan, dan nominal.');put('tx',{...f,a:+f.a});f=newF(f);return say('Transaksi tersimpan.')}
+ else if(act==='saveX'){if(!x.d||!x.k.trim()||!(+x.a>0))return say('Lengkapi tanggal, keterangan, dan nominal.');put('ex',{...x,a:+x.a});x=newX();return say('Pengeluaran tersimpan.')}
+ else if(act==='edit'){const r=D[k].find(r=>r.id===v);tab='kasir';if(k==='tx'){mode='in';f=structuredClone(r)}else{mode='out';x={...r}}scrollTo(0,0)}
+ else if(act==='del')return ask('Hapus catatan ini?',()=>{D[k]=D[k].filter(r=>r.id!==v);save();render()});
+ else if(act==='addB'){let n=D.barbers.length+1;while(D.barbers.includes('Barber '+n))n++;D.barbers.push('Barber '+n);save()}
+ else if(act==='delB')return ask('Hapus barber ini? Riwayat transaksinya tetap ada.',()=>{D.barbers.splice(+v,1);f=newF();save();render()});
+ else if(act==='addS'){D.services.push({id:uid(),n:'Layanan baru '+(D.services.length+1),c:'Treatment',p:0});save()}
+ else if(act==='delS')return ask('Hapus layanan ini?',()=>{D.services.splice(+v,1);f=newF();save();render()});
+ else if(act==='demo')return ask('Hapus semua data contoh? Data asli tidak ikut terhapus.',()=>{D.tx=D.tx.filter(r=>!r.demo);D.ex=D.ex.filter(r=>!r.demo);save();say('Data contoh dihapus.')});
+ else if(act==='reset')return ask('Hapus semua transaksi dan pengeluaran, serta kembalikan barber dan layanan ke awal? Download backup dulu.',()=>{D=seed();D.tx=[];D.ex=[];locked=false;warn='';f=newF();save();say('Data sudah direset.')});
+ else if(act==='csv')return csv();
+ else if(act==='backup')return download('barberbee-backup-'+day()+'.json',JSON.stringify(D));
+ else if(act==='pickFile')return $('#file').click();
+ render();
+});
+document.addEventListener('input',ev=>{const k=ev.target.dataset.k;if(k){const[o,p]=k.split('.');(o==='f'?f:x)[p]=ev.target.value}});
+document.addEventListener('change',async ev=>{
+ const t=ev.target,{bar,sv,p,f:ff}=t.dataset,v=t.value.trim();
+ if(ff){if(v){F[ff]=v;render()}}
+ else if(bar!==undefined){const old=D.barbers[bar];if(v&&!D.barbers.includes(v)){D.barbers[bar]=v;D.tx.forEach(r=>{if(r.b===old)r.b=v});f=newF();save()}else t.value=old}
+ else if(sv!==undefined){const s=D.services[sv];if(p==='n'&&(!v||D.services.some(z=>z!==s&&z.n===v)))t.value=s.n;else{s[p]=p==='p'?Math.max(0,+v||0):v;f=newF();save()}}
+ else if(t.id==='file'&&t.files[0]){try{const o=JSON.parse(await t.files[0].text());if(!valid(o)||!o.tx.every(r=>r.d&&Array.isArray(r.s)&&typeof r.a==='number')||!o.ex.every(r=>r.d&&typeof r.a==='number'))throw 0;ask('Ganti semua data sekarang dengan isi backup?',()=>{D=o;locked=false;warn='';f=newF();save();say('Backup dipulihkan.')})}catch(e){say('File backup tidak valid.')}}
+});
+save();render();
+</script></body></html>
